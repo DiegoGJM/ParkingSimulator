@@ -1,0 +1,8 @@
+-Open and close of the barrier
+-Second floor
+-Put trigger at the barrier to receive the ticket
+-Add triggers to the parking spots
+-Fix car movement
+-Add extra floor at the barrier entrance
+-Maybe change the parking lot asset for another one? (Requires too much effort)
+-Keep the project organized
