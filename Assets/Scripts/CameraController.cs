@@ -47,6 +47,15 @@ public class CameraController : MonoBehaviour
     private CameraMode currentMode;
     private CameraMode previousMode;
 
+    private bool cameraLocked;
+
+    public bool CameraLocked => cameraLocked;
+
+    public void SetCameraLocked(bool locked)
+    {
+        cameraLocked = locked;
+    }
+
     public CameraMode CurrentMode => currentMode;
 
     private void Awake()
@@ -73,30 +82,35 @@ public class CameraController : MonoBehaviour
 
     private void Update()
     {
+        if (cameraLocked)
+        {
+            return;
+        }
+
         if (Input.GetKeyDown(KeyCode.Alpha1))
-        {
-            SetCameraMode(CameraMode.Overview);
-        }
-        else if (Input.GetKeyDown(KeyCode.Alpha2))
-        {
-            SetCameraMode(CameraMode.Follow);
-        }
-        else if (Input.GetKeyDown(KeyCode.Alpha3))
-        {
-            SetCameraMode(CameraMode.Parking);
-        }
-        else if (enableTicketCameraTest &&
-                 Input.GetKeyDown(KeyCode.Alpha4))
-        {
-            if (currentMode == CameraMode.TicketMachine)
             {
-                RestorePreviousCamera();
+                SetCameraMode(CameraMode.Overview);
             }
-            else
+            else if (Input.GetKeyDown(KeyCode.Alpha2))
             {
-                ShowTicketCamera();
+                SetCameraMode(CameraMode.Follow);
             }
-        }
+            else if (Input.GetKeyDown(KeyCode.Alpha3))
+            {
+                SetCameraMode(CameraMode.Parking);
+            }
+            else if (enableTicketCameraTest &&
+                    Input.GetKeyDown(KeyCode.Alpha4))
+            {
+                if (currentMode == CameraMode.TicketMachine)
+                {
+                    RestorePreviousCamera();
+                }
+                else
+                {
+                    ShowTicketCamera();
+                }
+         }
     }
 
     private void LateUpdate()

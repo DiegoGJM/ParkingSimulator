@@ -1,5 +1,6 @@
 using UnityEngine;
 
+[RequireComponent(typeof(Rigidbody))]
 public class BarrierController : MonoBehaviour
 {
     [SerializeField] private float openAngle = -90f;
@@ -7,17 +8,31 @@ public class BarrierController : MonoBehaviour
     [SerializeField] private KeyCode testKey = KeyCode.E;
     [SerializeField] private bool enableTestInput = true;
 
+    private Rigidbody rb;
+
     private Quaternion closedRotation;
     private Quaternion openRotation;
     private Quaternion targetRotation;
 
-    private bool isOpen;
+    private bool openingRequested;
 
-    public bool IsOpen => isOpen;
+    public bool IsOpen =>
+        Quaternion.Angle(rb.rotation, openRotation) < 0.1f;
+
+    public bool IsClosed =>
+        Quaternion.Angle(rb.rotation, closedRotation) < 0.1f;
+
+    public bool IsMoving =>
+        !IsOpen && !IsClosed;
 
     private void Awake()
     {
-        closedRotation = transform.localRotation;
+        rb = GetComponent<Rigidbody>();
+
+        rb.isKinematic = true;
+        rb.useGravity = false;
+
+        closedRotation = transform.rotation;
 
         openRotation = closedRotation *
             Quaternion.Euler(openAngle, 0f, 0f);
@@ -31,29 +46,34 @@ public class BarrierController : MonoBehaviour
         {
             ToggleBarrier();
         }
+    }
 
-        transform.localRotation = Quaternion.RotateTowards(
-            transform.localRotation,
+    private void FixedUpdate()
+    {
+        Quaternion nextRotation = Quaternion.RotateTowards(
+            rb.rotation,
             targetRotation,
-            rotationSpeed * Time.deltaTime
+            rotationSpeed * Time.fixedDeltaTime
         );
+
+        rb.MoveRotation(nextRotation);
     }
 
     public void OpenBarrier()
     {
-        isOpen = true;
+        openingRequested = true;
         targetRotation = openRotation;
     }
 
     public void CloseBarrier()
     {
-        isOpen = false;
+        openingRequested = false;
         targetRotation = closedRotation;
     }
 
     public void ToggleBarrier()
     {
-        if (isOpen)
+        if (openingRequested)
         {
             CloseBarrier();
         }

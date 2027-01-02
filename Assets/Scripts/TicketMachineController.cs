@@ -4,16 +4,20 @@ using UnityEngine;
 
 public class TicketMachineController : MonoBehaviour
 {
-    private enum MachineState
+    public enum MachineState
     {
         Ready,
         Printing,
         TicketAvailable,
+        OpeningBarrier,
         Completed
     }
 
     [Header("References")]
+    [SerializeField] private Car car;
+    [SerializeField] private CameraController cameraController;
     [SerializeField] private BarrierController entranceBarrier;
+    [SerializeField] private TicketInteractionZone interactionZone;
     [SerializeField] private Transform parkingTicket;
     [SerializeField] private Transform ticketButton;
     [SerializeField] private TMP_Text displayText;
@@ -32,6 +36,8 @@ public class TicketMachineController : MonoBehaviour
     [SerializeField] private float ticketMoveDuration = 1f;
     [SerializeField] private float buttonPressDepth = 0.012f;
     [SerializeField] private float buttonPressDuration = 0.12f;
+    [SerializeField] private float cameraDelay = 0.5f;
+    [SerializeField] private float confirmationDelay = 1f;
 
     [Header("Interaction")]
     [SerializeField] private KeyCode interactionKey = KeyCode.E;
@@ -44,17 +50,73 @@ public class TicketMachineController : MonoBehaviour
     private MachineState currentState;
     private Vector3 initialButtonPosition;
 
+    private bool interactionActive;
+    private bool ticketCameraActive;
+
+    public bool HasTicket { get; private set; }
+    public MachineState CurrentState => currentState;
+    public int FloorNumber => floorNumber;
+    public string ParkingSpot => parkingSpot;
+
     private void Start()
     {
+        if (car == null ||
+            cameraController == null ||
+            entranceBarrier == null ||
+            interactionZone == null ||
+            parkingTicket == null ||
+            ticketButton == null ||
+            displayText == null ||
+            ticketText == null ||
+            redIndicator == null ||
+            greenIndicator == null ||
+            redMaterial == null ||
+            greenMaterial == null ||
+            inactiveMaterial == null)
+        {
+            Debug.LogError(
+                "TicketMachineController references are missing."
+            );
+
+            enabled = false;
+            return;
+        }
+
         initialButtonPosition = ticketButton.localPosition;
+
         ResetMachine();
     }
 
     private void Update()
     {
+        if (currentState == MachineState.Ready)
+        {
+            UpdateDisplay();
+        }
+
         if (Input.GetKeyDown(interactionKey))
         {
             Interact();
+        }
+    }
+
+    private void UpdateDisplay()
+    {
+        if (!interactionZone.IsCarInside)
+        {
+            displayText.text = "WELCOME";
+        }
+        else if (!interactionZone.IsCarCentered)
+        {
+            displayText.text = "MOVE\nCLOSER";
+        }
+        else if (!interactionZone.CanInteract)
+        {
+            displayText.text = "STOP\nVEHICLE";
+        }
+        else
+        {
+            displayText.text = "PRESS E\nFOR TICKET";
         }
     }
 
@@ -63,11 +125,18 @@ public class TicketMachineController : MonoBehaviour
         switch (currentState)
         {
             case MachineState.Ready:
-                StartCoroutine(PrintTicket());
+
+                if (interactionZone.CanInteract && !HasTicket)
+                {
+                    StartCoroutine(PrintTicket());
+                }
+
                 break;
 
             case MachineState.TicketAvailable:
-                CollectTicket();
+
+                StartCoroutine(CollectTicket());
+
                 break;
         }
     }
@@ -76,7 +145,18 @@ public class TicketMachineController : MonoBehaviour
     {
         currentState = MachineState.Printing;
 
+        interactionActive = true;
+        ticketCameraActive = true;
+
+        car.SetControlsLocked(true);
+
+        cameraController.SetCameraLocked(true);
+        cameraController.ShowTicketCamera();
+
+        yield return new WaitForSeconds(cameraDelay);
+
         displayText.text = "PRINTING...";
+
         SetIndicators(false);
 
         ticketText.text =
@@ -90,6 +170,7 @@ public class TicketMachineController : MonoBehaviour
 
         Vector3 startPosition = parkingTicket.localPosition;
         Vector3 targetPosition = startPosition;
+
         targetPosition.z = visibleTicketZ;
 
         float elapsed = 0f;
@@ -123,6 +204,7 @@ public class TicketMachineController : MonoBehaviour
     private IEnumerator PressButton()
     {
         Vector3 pressedPosition = initialButtonPosition;
+
         pressedPosition.z += buttonPressDepth;
 
         float elapsed = 0f;
@@ -158,9 +240,11 @@ public class TicketMachineController : MonoBehaviour
         ticketButton.localPosition = initialButtonPosition;
     }
 
-    private void CollectTicket()
+    private IEnumerator CollectTicket()
     {
-        currentState = MachineState.Completed;
+        currentState = MachineState.OpeningBarrier;
+
+        HasTicket = true;
 
         parkingTicket.gameObject.SetActive(false);
 
@@ -168,7 +252,25 @@ public class TicketMachineController : MonoBehaviour
 
         SetIndicators(true);
 
+        yield return new WaitForSeconds(confirmationDelay);
+
+        cameraController.RestorePreviousCamera();
+
+        ticketCameraActive = false;
+
+        cameraController.SetCameraLocked(false);
+
         entranceBarrier.OpenBarrier();
+
+        yield return new WaitUntil(
+            () => entranceBarrier.IsOpen
+        );
+
+        car.SetControlsLocked(false);
+
+        interactionActive = false;
+
+        currentState = MachineState.Completed;
     }
 
     private void SetIndicators(bool green)
@@ -182,22 +284,61 @@ public class TicketMachineController : MonoBehaviour
             : inactiveMaterial;
     }
 
+    private void ReleaseInteraction()
+    {
+        if (!interactionActive)
+        {
+            return;
+        }
+
+        if (cameraController != null)
+        {
+            if (ticketCameraActive)
+            {
+                cameraController.RestorePreviousCamera();
+            }
+
+            cameraController.SetCameraLocked(false);
+        }
+
+        if (car != null)
+        {
+            car.SetControlsLocked(false);
+        }
+
+        interactionActive = false;
+        ticketCameraActive = false;
+    }
+
     public void ResetMachine()
     {
         StopAllCoroutines();
 
+        ReleaseInteraction();
+
         currentState = MachineState.Ready;
+
+        HasTicket = false;
 
         ticketButton.localPosition = initialButtonPosition;
 
         Vector3 position = parkingTicket.localPosition;
+
         position.z = hiddenTicketZ;
+
         parkingTicket.localPosition = position;
 
         parkingTicket.gameObject.SetActive(false);
 
-        displayText.text = "WELCOME\nPRESS E\nFOR TICKET";
+        displayText.text = "WELCOME";
 
         SetIndicators(false);
+    }
+
+    private void OnDisable()
+    {
+        StopAllCoroutines();
+
+        ReleaseInteraction();
     }
 }
