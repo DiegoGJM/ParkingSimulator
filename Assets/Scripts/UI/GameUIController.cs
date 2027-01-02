@@ -1,5 +1,6 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 public class GameUIController : MonoBehaviour
 {
@@ -7,6 +8,28 @@ public class GameUIController : MonoBehaviour
     [SerializeField] private Car car;
     [SerializeField] private CameraController cameraController;
     [SerializeField] private TicketMachineController ticketMachine;
+    [SerializeField] private ParkingValidator parkingValidator;
+    [SerializeField] private ParkingManager parkingManager;
+
+    [Header("Availability Panel")]
+    [SerializeField] private GameObject availabilityPanel;
+    [SerializeField] private TMP_Text availabilityCountText;
+
+    [Header("Availability Settings")]
+    [SerializeField] private int lowAvailabilityThreshold = 5;
+
+    [SerializeField] private Color availableColor =
+        new Color32(34, 197, 94, 255);
+
+    [SerializeField] private Color lowAvailabilityColor =
+        new Color32(251, 191, 36, 255);
+
+    [SerializeField] private Color fullColor =
+        new Color32(239, 68, 68, 255);
+
+    [Header("Parking Feedback")]
+    [SerializeField] private GameObject parkingProgressBackground;
+    [SerializeField] private Image parkingProgressFill;
     [SerializeField] private TicketInteractionZone interactionZone;
 
     [Header("Speedometer")]
@@ -34,6 +57,9 @@ public class GameUIController : MonoBehaviour
     private int displayedFloor = -1;
 
     private int previousSpeed = -1;
+    private int previousAvailableSpots = -1;
+    private int previousTotalSpots = -1;
+    private bool parkingFull;
 
     private CameraController.CameraMode? previousCameraMode;
 
@@ -61,7 +87,13 @@ public class GameUIController : MonoBehaviour
             keyText == null ||
             ticketPanel == null ||
             parkingSpotText == null ||
-            floorText == null)
+            floorText == null ||
+            parkingValidator == null ||
+            parkingProgressBackground == null ||
+            parkingProgressFill == null ||
+            parkingManager == null ||
+            availabilityPanel == null ||
+            availabilityCountText == null)
         {
             Debug.LogError(
                 "GameUIController references are missing."
@@ -74,9 +106,11 @@ public class GameUIController : MonoBehaviour
         UpdatePanelVisibility();
         UpdateSpeedometer();
         UpdateCameraPanel();
+        UpdateAvailabilityPanel();
         UpdateMissionPanel();
         UpdateInteractionPanel();
         UpdateTicketPanel();
+        UpdateParkingProgress();
     }
 
     private void LateUpdate()
@@ -84,9 +118,11 @@ public class GameUIController : MonoBehaviour
         UpdatePanelVisibility();
         UpdateSpeedometer();
         UpdateCameraPanel();
+        UpdateAvailabilityPanel();
         UpdateMissionPanel();
         UpdateInteractionPanel();
         UpdateTicketPanel();
+        UpdateParkingProgress();
     }
 
     private void UpdateSpeedometer()
@@ -161,6 +197,17 @@ public class GameUIController : MonoBehaviour
         int floor = ticketMachine.FloorNumber;
         string spot = ticketMachine.ParkingSpot;
 
+        if (state == TicketMachineController.MachineState.Completed &&
+            (parkingValidator.IsInsideSpot ||
+            parkingValidator.ParkingCompleted))
+        {
+            previousMachineState = null;
+
+            UpdateParkingFeedback();
+
+            return;
+        }
+
         if (previousMachineState == state &&
             previousInside == inside &&
             previousCentered == centered &&
@@ -181,6 +228,14 @@ public class GameUIController : MonoBehaviour
         switch (state)
         {
             case TicketMachineController.MachineState.Ready:
+
+                if (parkingFull)
+                {
+                    missionText.text =
+                        "<color=#EF4444>Parking full</color> · No spaces available";
+
+                    break;
+                }
 
                 if (!inside)
                 {
@@ -241,6 +296,12 @@ public class GameUIController : MonoBehaviour
         switch (ticketMachine.CurrentState)
         {
             case TicketMachineController.MachineState.Ready:
+
+                if (parkingFull)
+                {
+                    HideInteraction();
+                    break;
+                }
 
                 if (!interactionZone.IsCarInside)
                 {
@@ -349,6 +410,110 @@ public class GameUIController : MonoBehaviour
         if (cameraPanel.activeSelf != showDrivingPanels)
         {
             cameraPanel.SetActive(showDrivingPanels);
+        }
+
+        if (availabilityPanel.activeSelf != showDrivingPanels)
+        {
+            availabilityPanel.SetActive(showDrivingPanels);
+        }
+    }
+
+    private void UpdateParkingProgress()
+    {
+        bool showProgress =
+            ticketMachine.HasTicket &&
+            parkingValidator.IsInsideSpot &&
+            parkingValidator.IsFullyInside &&
+            parkingValidator.IsAngleCorrect &&
+            parkingValidator.IsVehicleStopped &&
+            !parkingValidator.ParkingCompleted;
+
+        if (parkingProgressBackground.activeSelf != showProgress)
+        {
+            parkingProgressBackground.SetActive(showProgress);
+        }
+
+        parkingProgressFill.fillAmount =
+            showProgress ? parkingValidator.ParkingProgress : 0f;
+    }
+
+    private void UpdateParkingFeedback()
+    {
+        if (parkingValidator.ParkingCompleted)
+        {
+            missionText.text =
+                "<color=#22C55E>Parking successful!</color>";
+
+            return;
+        }
+
+        if (!parkingValidator.IsAngleCorrect)
+        {
+            missionText.text =
+                "<color=#FBBF24>Align</color> your vehicle";
+
+            return;
+        }
+
+        if (!parkingValidator.IsFullyInside)
+        {
+            missionText.text =
+                "Move fully inside the " +
+                "<color=#FBBF24>parking space</color>";
+
+            return;
+        }
+
+        if (!parkingValidator.IsVehicleStopped)
+        {
+            missionText.text =
+                "<color=#FBBF24>Stop</color> the vehicle";
+
+            return;
+        }
+
+        missionText.text =
+            "<color=#22C55E>Hold still</color> to complete parking";
+    }
+
+    private void UpdateAvailabilityPanel()
+    {
+        int available = parkingManager.AvailableSpots;
+        int total = parkingManager.TotalSpots;
+
+        bool isFull =
+            available == 0 &&
+            !parkingManager.HasAssignedSpot;
+
+        if (parkingFull != isFull)
+        {
+            parkingFull = isFull;
+            previousMachineState = null;
+        }
+
+        if (previousAvailableSpots == available &&
+            previousTotalSpots == total)
+        {
+            return;
+        }
+
+        previousAvailableSpots = available;
+        previousTotalSpots = total;
+
+        if (available == 0)
+        {
+            availabilityCountText.text = "FULL";
+            availabilityCountText.color = fullColor;
+        }
+        else
+        {
+            availabilityCountText.text =
+                $"{available} / {total}";
+
+            availabilityCountText.color =
+                available <= lowAvailabilityThreshold
+                ? lowAvailabilityColor
+                : availableColor;
         }
     }
 }

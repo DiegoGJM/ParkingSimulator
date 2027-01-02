@@ -18,6 +18,7 @@ public class TicketMachineController : MonoBehaviour
     [SerializeField] private CameraController cameraController;
     [SerializeField] private BarrierController entranceBarrier;
     [SerializeField] private TicketInteractionZone interactionZone;
+    [SerializeField] private ParkingManager parkingManager;
     [SerializeField] private Transform parkingTicket;
     [SerializeField] private Transform ticketButton;
     [SerializeField] private TMP_Text displayText;
@@ -26,8 +27,8 @@ public class TicketMachineController : MonoBehaviour
     [SerializeField] private Renderer greenIndicator;
 
     [Header("Ticket Settings")]
-    [SerializeField] private int floorNumber = 1;
-    [SerializeField] private string parkingSpot = "A-01";
+    private int floorNumber;
+    private string parkingSpot = string.Empty;
     [SerializeField] private float hiddenTicketZ = -0.14f;
     [SerializeField] private float visibleTicketZ = -0.28f;
 
@@ -64,6 +65,7 @@ public class TicketMachineController : MonoBehaviour
             cameraController == null ||
             entranceBarrier == null ||
             interactionZone == null ||
+            parkingManager == null ||
             parkingTicket == null ||
             ticketButton == null ||
             displayText == null ||
@@ -102,6 +104,14 @@ public class TicketMachineController : MonoBehaviour
 
     private void UpdateDisplay()
     {
+        if (!parkingManager.HasAvailableSpots &&
+            !parkingManager.HasAssignedSpot)
+        {
+            displayText.text = "PARKING\nFULL";
+            SetIndicators(false);
+            return;
+        }
+
         if (!interactionZone.IsCarInside)
         {
             displayText.text = "WELCOME";
@@ -126,10 +136,22 @@ public class TicketMachineController : MonoBehaviour
         {
             case MachineState.Ready:
 
-                if (interactionZone.CanInteract && !HasTicket)
+                if (!interactionZone.CanInteract || HasTicket)
+                    return;
+
+                var assignedSpot = parkingManager.AssignRandomSpot();
+
+                if (assignedSpot == null)
                 {
-                    StartCoroutine(PrintTicket());
+                    displayText.text = "PARKING\nFULL";
+                    SetIndicators(false);
+                    return;
                 }
+
+                floorNumber = assignedSpot.FloorNumber;
+                parkingSpot = assignedSpot.SpotID;
+
+                StartCoroutine(PrintTicket());
 
                 break;
 
@@ -319,6 +341,10 @@ public class TicketMachineController : MonoBehaviour
         currentState = MachineState.Ready;
 
         HasTicket = false;
+
+        floorNumber = 0;
+        
+        parkingSpot = string.Empty;
 
         ticketButton.localPosition = initialButtonPosition;
 
